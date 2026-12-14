@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <meta name="theme-color" content="#0a0d14" />
+    <title>CSE H Infinite Rush</title>
+    <meta name="claude:search" content="A 3D arcade highway racing game in the style of Asphalt. Pick a racer with a face photo, one of four cars and a special power, then weave through traffic against AI rivals on an endless curving highway. Features nitro, near-miss bonuses, crash recovery, funny rival taunts, touch controls and a results podium." />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Ctext y=%22.9em%22 font-size=%2290%22%3E%F0%9F%8F%8E%EF%B8%8F%3C/text%3E%3C/svg%3E" />
+  </head>
+  <body>
+    <div id="app">
+      <div id="stage"></div>
+      <div id="tags"></div>
+      <div id="fx-overlay"><div class="vignette"></div><div class="chem"></div><div class="afx"></div><div class="flash"></div></div>
+
+      <!-- ================= RACING HUD ================= -->
+      <div id="hud" class="hidden">
+        <div class="hud-tl">
+          <div class="me panel">
+            <img id="h-avatar" alt="" />
+            <div>
+              <div id="h-name">Player</div>
+              <div id="h-car">Car</div>
+            </div>
+          </div>
+          <div id="h-board"></div>
+        </div>
+
+        <div class="hud-top">
+          <div id="h-pos" class="panel"><span id="h-pos-n">1</span><small id="h-pos-of">/5</small></div>
+          <div id="h-progress"><div class="track"><div class="finish">🏁</div></div><div id="h-dots"></div></div>
+          <div id="h-challenge" class="hidden"></div>
+        </div>
+
+        <div class="hud-tr">
+          <div class="panel stat"><div id="h-dist">0.00</div><small id="h-dist-of">/ 5 KM</small></div>
+          <div class="panel stat"><div id="h-time">0:00.0</div><small>TIME</small></div>
+          <div class="btns">
+            <button id="h-mute" title="Sound">🔊</button>
+            <button id="h-pause" data-act="pause" title="Pause (P)">⏸</button>
+          </div>
+        </div>
+
+        <div class="hud-bottom">
+          <div id="speedo">
+            <svg viewBox="0 0 200 120">
+              <path class="bg" d="M20 110 A80 80 0 0 1 180 110" />
+              <path id="speedo-arc" class="fg" d="M20 110 A80 80 0 0 1 180 110" />
+            </svg>
+            <div class="num"><span id="h-speed">0</span><small>KM/H</small></div>
+            <div class="gear">GEAR <b id="h-gear">1</b></div>
+          </div>
+          <div id="nitro"><div id="nitro-fill"></div><span>NITRO · SHIFT</span></div>
+        </div>
+
+        <div id="ability-btn" data-act="ability">
+          <svg viewBox="0 0 100 100"><circle class="bg" cx="50" cy="50" r="46" /><circle id="ab-ring" class="fg" cx="50" cy="50" r="46" /></svg>
+          <img id="ab-img" alt="" />
+          <div id="ab-icon"></div>
+          <div id="ab-name"></div>
+          <span class="key">SPACE</span>
+        </div>
+
+        <div id="recover" class="hidden">
+          <div class="n" id="recover-n">3</div>
+          <div class="t">CRASHED! RECOVERING…</div>
+        </div>
+        <div id="toasts"></div>
+      </div>
+
+      <!-- ================= TOUCH CONTROLS ================= -->
+      <div id="touch" class="hidden">
+        <div class="tl">
+          <button data-act="left">◀</button>
+          <button data-act="right">▶</button>
+        </div>
+        <div class="tr">
+          <button data-act="nitro" class="nitro">N₂O</button>
+          <button data-act="brake" class="brake">BRAKE</button>
+          <button data-act="gas" class="gas">GAS</button>
+        </div>
+      </div>
+
+      <div id="announce"></div>
+      <div id="countdown"></div>
+
+      <!-- ================= SCREENS ================= -->
+      <section class="screen active" id="s-loading">
+        <div class="center">
+          <div class="logo"><span>CSE</span> H</div>
+          <div class="sub">INFINITE RUSH</div>
+          <div class="loadbar"><div id="load-fill"></div></div>
+          <div id="load-text">Warming up the engines…</div>
+        </div>
+      </section>
+
+      <section class="screen" id="s-menu">
+        <div class="menu-wrap">
+          <div class="logo big"><span>CSE</span> H</div>
+          <div class="sub">INFINITE RUSH</div>
+          <div class="menu-btns">
+            <button class="btn primary" data-go="char">▶ PLAY</button>
+            <button class="btn" data-go="howto">❓ HOW TO PLAY</button>
+            <button class="btn ghost" id="m-sound">🔊 SOUND: ON</button>
+          </div>
+          <div id="howto" class="panel hidden">
+            <h3>Controls</h3>
+            <div class="keys">
+              <div><kbd>W</kbd><kbd>↑</kbd> Gas</div>
+              <div><kbd>S</kbd><kbd>↓</kbd> Brake</div>
+              <div><kbd>A</kbd><kbd>D</kbd><kbd>←</kbd><kbd>→</kbd> Steer</div>
+              <div><kbd>SHIFT</kbd> Nitro</div>
+              <div><kbd>SPACE</kbd> Special ability</div>
+              <div><kbd>P</kbd> Pause</div>
+            </div>
+            <p>Dodge the traffic, skim past cars for <b>NEAR MISS</b> nitro, and use your special ability (it only pushes while you give gas). Crash and you get a 3-second recovery.</p>
+          </div>
+          <div class="credit">Your friends · your teachers · one highway 🏁</div>
+        </div>
+      </section>
+
+      <section class="screen" id="s-char">
+        <header>
+          <button class="back" data-go="menu">◀</button>
+          <h2>CHOOSE YOUR RACER</h2>
+          <input id="char-search" placeholder="🔍 Search name…" />
+        </header>
+        <div class="scroll">
+          <h4 class="section-title">⭐ SPECIAL CHARACTERS</h4>
+          <div class="grid" id="grid-special"></div>
+          <h4 class="section-title">THE GANG</h4>
+          <div class="grid" id="grid-chars"></div>
+        </div>
+        <footer>
+          <div class="picked"><img id="char-picked-img" alt="" /><span id="char-picked-name">Pick a racer</span></div>
+          <button class="btn primary" id="char-next" disabled>NEXT ▶</button>
+        </footer>
+      </section>
+
+      <section class="screen" id="s-ability">
+        <header>
+          <button class="back" data-go="char">◀</button>
+          <h2>CHOOSE A SPECIAL ABILITY</h2>
+        </header>
+        <div class="scroll"><div class="ab-grid" id="grid-abilities"></div></div>
+        <footer>
+          <div class="hint">Lasts <b>10–20 s</b> (full gas burns it faster) · pushes you only while you <b>give gas</b> · then a cooldown.</div>
+          <button class="btn primary" id="ab-next" disabled>NEXT ▶</button>
+        </footer>
+      </section>
+
+      <section class="screen transparent" id="s-car">
+        <header>
+          <button class="back" data-go="ability">◀</button>
+          <h2>CHOOSE YOUR CAR</h2>
+        </header>
+        <div class="car-layout">
+          <div class="car-list" id="car-list"></div>
+          <div class="car-info panel" id="car-info"></div>
+        </div>
+        <footer>
+          <div class="hint">Original placeholder models · brand names are editable text</div>
+          <button class="btn primary" id="car-next">NEXT ▶</button>
+        </footer>
+      </section>
+
+      <section class="screen" id="s-mode">
+        <header>
+          <button class="back" data-go="car">◀</button>
+          <h2>GAME MODE</h2>
+        </header>
+        <div class="scroll">
+          <div class="mode-grid">
+            <div class="mode-card selected" data-mode="solo">
+              <div class="ico">🏎️</div>
+              <h3>SOLO RACE</h3>
+              <p>You vs 4 AI rivals – including the special characters with their powers.</p>
+            </div>
+            <div class="mode-card" data-mode="group">
+              <div class="ico">👥</div>
+              <h3>GROUP RACE</h3>
+              <p>Online lobby with friends (up to 50 per room).</p>
+            </div>
+          </div>
+          <div class="opts panel">
+            <div class="opt"><label>DISTANCE</label><div class="seg" id="opt-dist"></div></div>
+            <div class="opt"><label>DIFFICULTY</label><div class="seg" id="opt-diff"></div></div>
+          </div>
+        </div>
+        <footer>
+          <div class="picked" id="mode-summary"></div>
+          <button class="btn primary" id="mode-start">START ▶</button>
+        </footer>
+      </section>
+
+      <section class="screen" id="s-lobby">
+        <header>
+          <button class="back" data-go="mode">◀</button>
+          <h2>ONLINE LOBBY</h2>
+          <span class="chip warn" id="lobby-status">DEVELOPMENT MODE</span>
+        </header>
+        <div class="scroll">
+          <div class="panel lobby-box">
+            <h3>Multiplayer server not connected</h3>
+            <p id="lobby-msg">
+              Group racing needs the Node.js + Socket.IO backend (Phase 3). No players are shown because no real players are connected –
+              this lobby will never show fake users.
+            </p>
+            <div class="lobby-cols">
+              <div><h4>ONLINE PLAYERS <span class="count" id="lobby-count">0</span></h4><div class="empty">No one online</div></div>
+              <div><h4>ROOM</h4><div class="empty">0 / 50 players</div></div>
+            </div>
+            <p class="muted">Meanwhile, try SOLO – the 4 special characters race you with their abilities.</p>
+          </div>
+        </div>
+        <footer><span></span><button class="btn primary" data-go="mode">◀ BACK TO SOLO</button></footer>
+      </section>
+
+      <section class="screen" id="s-pause">
+        <div class="center panel pause-box">
+          <h2>PAUSED</h2>
+          <button class="btn primary" id="p-resume">▶ RESUME</button>
+          <button class="btn" id="p-restart">↻ RESTART</button>
+          <button class="btn ghost" id="p-quit">⌂ MAIN MENU</button>
+        </div>
+      </section>
+
+      <section class="screen" id="s-results">
+        <div class="results-wrap">
+          <h2 id="res-title">RACE FINISHED</h2>
+          <div class="podium" id="podium"></div>
+          <div class="res-table panel" id="res-table"></div>
+          <div class="res-stats" id="res-stats"></div>
+          <div class="res-btns">
+            <button class="btn primary" id="r-again">↻ RACE AGAIN</button>
+            <button class="btn" id="r-setup">⚙ CHANGE SETUP</button>
+            <button class="btn ghost" id="r-menu">⌂ MENU</button>
+          </div>
+        </div>
+      </section>
+    </div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

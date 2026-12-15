@@ -1,5 +1,5 @@
-// Racing HUD: player card, leaderboard + message feed (top-left), speedometer, toasts.
-// Face tags above cars are only used on the main-menu background, never during a race.
+// Racing HUD: player card, leaderboard + message feed (top-left), speedometer, toasts,
+// and face + name tags above OPPONENTS' cars (your own car has no tag – your card is top-left).
 import * as THREE from 'three';
 import { bendPoint } from '../environments/curveWorld.js';
 import { ABILITY_RULES } from '../abilities/abilities.js';
@@ -60,9 +60,10 @@ export class HUD {
       $('ab-name').textContent = a.name;
     }
     $('h-challenge').classList.add('hidden');
-    // names stay in the top-left corner – nothing floats over the road
-    this.clearTags();
-    this.tagsRoot.style.visibility = 'hidden';
+    // opponents get a face + name tag over their car; you don't (you're in the top-left card)
+    this.makeTags(racers.filter((r) => !r.isPlayer));
+    this.tagsRoot.classList.remove('no-pos');
+    this.tagsRoot.style.visibility = '';
     $('toasts').innerHTML = '';
     $('h-feed').innerHTML = '';
     this.lbTimer = 0;
@@ -78,6 +79,13 @@ export class HUD {
       this.tagsRoot.appendChild(el);
       this.tags.set(r, { el, ps: el.querySelector('.ps') });
     }
+  }
+
+  removeTag(r) {
+    const t = this.tags.get(r);
+    if (!t) return;
+    t.el.remove();
+    this.tags.delete(r);
   }
 
   clearTags() {

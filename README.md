@@ -135,7 +135,7 @@ Funny-cargame/
 - **Traffic:** cars, hatchbacks, vans, buses, lorries and auto-rickshaws. They drive slower than the racers and keep their distance from each other.
 - **Collisions:** side-swipes scrape. Rear-ending a vehicle crashes you: the car spins, slows down, and a **3-2-1 recovery countdown** runs. You then continue from the same spot, flashing (no collisions) for 1.5 s.
 - **Extras:** nitro, near-miss bonuses, overtake bonuses, speed lines, camera shake, FOV kick, results stats, sound on/off, and phone touch controls.
-- **Clean screen:** no names float over the road. The leaderboard and a small message feed (taunts, overtakes, rivals' powers) sit in the top-left corner.
+- **Clean screen:** opponents show their face and name above their car, but your own car has no tag. Your card, the leaderboard and a small message feed (taunts, overtakes, rivals' powers) sit in the top-left corner.
 - **Online group racing (Node.js + Socket.IO):**
   - Online player list with faces, plus invites that the other person can **accept or reject**. An invite pops up on any screen.
   - Rooms of **up to 50**. The host picks the distance and starts the race; players can also join open rooms.

@@ -268,6 +268,7 @@ export class Game {
     if (!r || !r.remote) return;
     this.hud.feed(r, 'left the race 👋');
     this.scene.remove(r.mesh);
+    this.hud.removeTag(r);
     r._dot?.remove();
     this.racers.splice(this.racers.indexOf(r), 1);
     this.online.byId.delete(id);
@@ -374,7 +375,8 @@ export class Game {
   frame(dt) {
     if (!this.paused) this.update(dt);
     this.renderer.render(this.scene, this.camera);
-    if (this.mode === 'attract') this.hud.updateTags(this.camera, window.innerWidth, window.innerHeight);
+    if (this.mode === 'racing' || this.mode === 'countdown' || this.mode === 'finished' || this.mode === 'attract')
+      this.hud.updateTags(this.camera, window.innerWidth, window.innerHeight);
   }
 
   update(dt) {

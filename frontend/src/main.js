@@ -71,12 +71,18 @@ async function boot() {
   };
   if (q.get('manual')) game.manual = true;
   if (q.get('auto')) game.autodrive = true;
-  if (q.get('test') === 'race') {
+  const testSel = () => {
     screens.sel.character = ALL_CHARS[+(q.get('char') || 4)];
     screens.sel.ability = ABILITIES.find((a) => a.id === (q.get('ability') || 'elec'));
     screens.sel.car = CARS.find((c) => c.id === (q.get('car') || 'bmw'));
     screens.sel.distanceKm = +(q.get('km') || 3);
+  };
+  if (q.get('test') === 'race') {
+    testSel();
     screens.startRace();
+  } else if (q.get('test') === 'lobby') {
+    testSel();
+    screens.go('lobby');
   } else {
     screens.go(q.get('screen') || 'menu');
   }

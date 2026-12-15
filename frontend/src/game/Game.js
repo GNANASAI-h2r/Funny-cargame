@@ -14,6 +14,7 @@ import { CARS, AI_PAINTS } from '../cars/carConfigs.js';
 import { CHARACTERS, SPECIAL_CHARACTERS } from '../characters/characters.js';
 import { DIFFICULTY, ROAD, TAUNTS } from './settings.js';
 import { audio } from '../audio/AudioEngine.js';
+import { net } from '../multiplayer/NetClient.js';
 
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
 const shuffle = (a) => {
@@ -60,6 +61,7 @@ export class Game {
     this.raceTime = 0;
     this.camShake = 0;
     this.chemTint = 0;
+    this.online = null; // set during an online (group) race
     this.lookAt = new THREE.Vector3();
     this.camT = 0;
     this.manual = false;
@@ -159,8 +161,8 @@ export class Game {
     this.showcaseMesh = m;
   }
 
-  /** sel = { character, ability, car, distanceKm, difficulty, onFinish } */
-  startRace(sel) {
+  /** Shared by solo + online races. */
+  prepareRace(sel) {
     this.sel = sel;
     this.diff = DIFFICULTY[sel.difficulty] || DIFFICULTY.normal;
     this.raceLength = sel.distanceKm * 1000;
@@ -172,7 +174,12 @@ export class Game {
     this.highway.reset(this.raceLength);
     this.traffic.reset(this.diff);
     this.input.clear();
+  }
 
+  /** sel = { character, ability, car, distanceKm, difficulty, onFinish } */
+  startRace(sel) {
+    this.endOnline();
+    this.prepareRace(sel);
     const pc = sel.character;
     const specials = shuffle(SPECIAL_CHARACTERS.filter((c) => c.id !== pc.id)).slice(0, 2);
     const normals = shuffle(CHARACTERS.filter((c) => c.id !== pc.id)).slice(0, 2);
@@ -195,13 +202,126 @@ export class Game {
       this.drivers.set(r, new AIDriver(r, this.diff));
       r._launch = 0.15 + Math.random() * 0.35;
     });
+    this.beginRace(sel);
+  }
+
+  /**
+   * Online race: you + every human in the room (no AI). Everyone dodges their own
+   * traffic; other players are "ghost" cars driven by the server's position updates.
+   * sel = { ...your selection, players: [{id,name,characterId,carId,lane,row}], km, findChar, onFinish }
+   */
+  startOnline(sel) {
+    this.endOnline();
+    this.prepareRace({ ...sel, distanceKm: sel.km, difficulty: 'normal' });
+    const paints = shuffle(AI_PAINTS);
+    const usedCars = new Map();
+    const unsub = [];
+    this.online = { byId: new Map(), sendT: 0, clock: 0, waitT: 0, results: null, unsub };
+    for (const p of sel.players) {
+      const mine = p.id === net.id;
+      const base = sel.findChar(p.characterId) || CHARACTERS[0];
+      const character = mine ? sel.character : { ...base, name: p.name };
+      const car = mine ? sel.car : CARS.find((c) => c.id === p.carId) || CARS[0];
+      const n = usedCars.get(car.id) || 0;
+      usedCars.set(car.id, n + 1);
+      const color = n > 0 ? paints[n % paints.length] : undefined;
+      const r = this.makeRacer(character, car, color, mine, ROAD.laneX(p.lane), 7 + p.row * 9);
+      r.netId = p.id;
+      if (mine) this.player = r;
+      else {
+        r.remote = true;
+        r.net = { d: r.distance, x: r.x, v: 0, f: 0, a: '', at: 0 };
+      }
+      this.online.byId.set(p.id, r);
+    }
+    if (!this.player) return; // shouldn't happen: server always includes you
+    this.abilities.attach(this.player, sel.ability);
+    // ---- network events for this race
+    const on = (ev, fn) => unsub.push(net.on(ev, fn));
+    on('race:snap', ({ s }) => {
+      for (const [id, d, x, v, f, a] of s) {
+        const r = this.online?.byId.get(id);
+        if (r && r.remote) r.net = { d, x, v, f, a, at: this.online.clock };
+      }
+    });
+    on('race:finished', ({ id, time }) => {
+      const r = this.online?.byId.get(id);
+      if (!r || r.finished) return;
+      r.finished = true;
+      r.finishTime = time;
+      if (r.remote) this.hud.feed(r, '🏁 finished!');
+    });
+    on('race:left', ({ id }) => this.removeRemote(id));
+    on('race:results', (res) => {
+      if (!this.online) return;
+      this.online.results = res.results;
+      this.showResults();
+    });
+    on('status', (st) => {
+      if (st !== 'online' && this.online) this.hud.toast('CONNECTION LOST', 'r', true);
+    });
+    this.beginRace(sel);
+  }
+
+  removeRemote(id) {
+    const r = this.online?.byId.get(id);
+    if (!r || !r.remote) return;
+    this.hud.feed(r, 'left the race 👋');
+    this.scene.remove(r.mesh);
+    r._dot?.remove();
+    this.racers.splice(this.racers.indexOf(r), 1);
+    this.online.byId.delete(id);
+    document.getElementById('h-pos-of').textContent = `/${this.racers.length}`;
+  }
+
+  endOnline() {
+    if (!this.online) return;
+    this.online.unsub.forEach((u) => u());
+    this.online = null;
+  }
+
+  /** Remote players: glide toward the server's latest position (with a little prediction). */
+  updateRemote(r, dt) {
+    const s = r.net;
+    const age = Math.min(0.6, this.online.clock - s.at);
+    const d = s.d + s.v * age;
+    const tz = r.startZ - d;
+    if (Math.abs(tz - r.z) > 40) r.z = tz;
+    else r.z += (tz - r.z) * Math.min(1, dt * 7);
+    const dx = s.x - r.x;
+    r.latVel = Math.max(-12, Math.min(12, dx * 4));
+    r.x += dx * Math.min(1, dt * 6);
+    r.speed = s.v;
+    r.nitroOn = !!(s.f & 1);
+    r.boostMul = s.f & 8 ? 1.3 : 1;
+    if (s.f & 2) r.spin += dt * 9; // crashed
+    else r.spin *= 1 - Math.min(1, dt * 6);
+    r.topKmh = Math.max(r.topKmh, s.v * 3.6);
+    r.updateVisual(dt);
+    const far = Math.abs(r.z - this.player.z) > 320;
+    r.mesh.visible = !far && !(s.f & 4); // 4 = vanished (Madhubabu's hack)
+  }
+
+  /** Send your position to the server 10× per second. */
+  sendOnline(dt) {
+    const o = this.online;
+    o.clock += dt;
+    o.sendT -= dt;
+    if (o.sendT > 0 || this.mode === 'countdown') return;
+    o.sendT = 0.1;
+    const p = this.player;
+    if (p.finished) return;
+    const f = (p.nitroOn ? 1 : 0) | (p.crashed ? 2 : 0) | (p.ability?.hidden > 0 ? 4 : 0) | (p.boostMul > 1 ? 8 : 0);
+    net.sendState({ d: Math.round(p.distance * 10) / 10, x: Math.round(p.x * 100) / 100, v: Math.round(p.speed * 10) / 10, f, a: p.ability?.active ? p.ability.def.effect : '' });
+  }
+
+  beginRace(sel) {
     this.racers.forEach((r) => (r.place = 1));
     this.pilot = new AIDriver(this.player, DIFFICULTY.hard);
     this.autoDriver = this.autodrive ? new AIDriver(this.player, DIFFICULTY.normal) : null;
     this.traffic.fill(this.player.z, this.racers);
 
     this.hud.setup(this.player, this.racers, this.raceLength);
-    this.hud.tagsRoot.style.visibility = '';
     this.hud.show(true);
     this.raceTime = 0;
     this.countT = 3.6;
@@ -220,6 +340,7 @@ export class Game {
 
   pause() {
     if (this.paused || (this.mode !== 'racing' && this.mode !== 'countdown')) return;
+    if (this.online) return this.ui && this.ui.showPause(true); // can't freeze an online race
     this.paused = true;
     this.ui && this.ui.showPause(true);
     if (audio.ctx) audio.ctx.suspend();
@@ -233,6 +354,7 @@ export class Game {
   }
 
   quit() {
+    this.endOnline();
     this.paused = false;
     this.ui && this.ui.showPause(false);
     if (audio.ctx && audio.ctx.state === 'suspended') audio.ctx.resume();
@@ -252,8 +374,7 @@ export class Game {
   frame(dt) {
     if (!this.paused) this.update(dt);
     this.renderer.render(this.scene, this.camera);
-    if (this.mode === 'racing' || this.mode === 'countdown' || this.mode === 'finished' || this.mode === 'attract')
-      this.hud.updateTags(this.camera, window.innerWidth, window.innerHeight);
+    if (this.mode === 'attract') this.hud.updateTags(this.camera, window.innerWidth, window.innerHeight);
   }
 
   update(dt) {
@@ -268,6 +389,7 @@ export class Game {
 
     // ---------------- countdown ----------------
     if (this.mode === 'countdown') {
+      if (this.online) this.sendOnline(dt);
       this.countT -= dt;
       const beat = Math.ceil(this.countT - 0.6);
       if (beat < this.lastBeat && beat >= 0) {
@@ -302,8 +424,14 @@ export class Game {
     if (p.nitroOn && !this.prevNitro) audio.nitro();
     this.prevNitro = p.nitroOn;
 
+    if (this.online) this.sendOnline(dt);
     for (const r of this.racers) {
       if (r === p) continue;
+      if (r.remote) {
+        if (this.online) this.updateRemote(r, dt);
+        else r.updateVisual(dt);
+        continue;
+      }
       let c;
       if (r._launch > 0) {
         r._launch -= dt;
@@ -330,6 +458,8 @@ export class Game {
     this.hud.update(dt, this);
 
     if (this.finishDelay > 0 && (this.finishDelay -= dt) <= 0) this.showResults();
+    // online: wait for the server's results; fall back to local order if it never comes
+    if (this.online && p.finished && !this.online.results && (this.online.waitT += dt) > 55) this.showResults();
   }
 
   // ======================================================================
@@ -339,7 +469,7 @@ export class Game {
     const fx = this.effects;
     const p = this.player;
     for (const r of this.racers) {
-      if (r.ghost || r.ability?.hidden > 0 || (r.finished && !r.isPlayer)) continue;
+      if (r.remote || r.ghost || r.ability?.hidden > 0 || (r.finished && !r.isPlayer)) continue;
       for (const c of this.traffic.active) {
         if (c.flying || Math.abs(c.z - r.z) > 16) continue;
         const o = overlap(r, c);
@@ -387,10 +517,10 @@ export class Game {
     // racer vs racer
     for (let i = 0; i < this.racers.length; i++) {
       const a = this.racers[i];
-      if (a.ghost || a.ability?.hidden > 0) continue;
+      if (a.remote || a.ghost || a.ability?.hidden > 0) continue;
       for (let j = i + 1; j < this.racers.length; j++) {
         const b = this.racers[j];
-        if (b.ghost || b.ability?.hidden > 0) continue;
+        if (b.remote || b.ghost || b.ability?.hidden > 0) continue;
         const o = overlap(a, b);
         if (!o) continue;
         if (o.side) {
@@ -473,12 +603,21 @@ export class Game {
       return b.distance - a.distance;
     });
     order.forEach((r, i) => (r.place = i + 1));
+    if (this.mode === 'results') return; // results already shown (online grace time ran out)
     for (const r of this.racers) {
+      if (r.remote) continue; // the server tells us when other players finish
       if (!r.finished && r.z <= -this.raceLength) {
         r.finished = true;
         r.finishTime = this.raceTime;
         if (r.ability?.active) this.abilities.end(r);
-        if (r.isPlayer) {
+        if (r.isPlayer && this.online) {
+          this.mode = 'finished';
+          this.finishDelay = -1; // results arrive from the server
+          net.send('race:finish', { time: Math.round(this.raceTime * 100) / 100 });
+          this.hud.toast('🏁 FINISHED!', 'y');
+          this.hud.feed(r, 'finished – waiting for the others…');
+          this.hud.flash('#ffffff');
+        } else if (r.isPlayer) {
           this.mode = 'finished';
           this.finishDelay = 2.6;
           this.hud.toast(r.place === 1 ? '🏆 FINISH – 1ST!' : `🏁 FINISH – P${r.place}`, 'y');
@@ -502,12 +641,15 @@ export class Game {
       if (r === p || r.finished || p.finished) continue;
       const rel = r.distance - p.distance;
       if (r._rel !== undefined && this.raceTime > 5) {
-        if (r._rel < 0 && rel >= 0 && Math.abs(r.x - p.x) < 14) this.taunt(r, TAUNTS.overtake);
+        if (r._rel < 0 && rel >= 0 && Math.abs(r.x - p.x) < 14) {
+          if (this.online) this.hud.feed(r, 'overtook you 💨');
+          else this.taunt(r, TAUNTS.overtake);
+        }
         if (r._rel > 0 && rel <= 0) {
           this.stats.overtakes++;
           p.nitro = Math.min(1, p.nitro + 0.06);
-          this.hud.toast(`OVERTOOK ${r.character.name.toUpperCase()}!`, 'g', true);
-          if (Math.random() < 0.6) this.taunt(r, TAUNTS.overtaken);
+          this.hud.feed(r, 'overtaken ✅');
+          if (!this.online && Math.random() < 0.6) this.taunt(r, TAUNTS.overtaken);
         }
       }
       r._rel = rel;
@@ -515,7 +657,7 @@ export class Game {
     // ---- special character challenges
     this.challengeCool -= dt;
     const ch = this.challenge;
-    if (!ch && this.challengeCool <= 0) {
+    if (!ch && this.challengeCool <= 0 && !this.online) {
       const rival = this.racers.find((r) => r.character.special && !r.isPlayer && !r.finished && Math.abs(r.distance - p.distance) < 30);
       if (rival && this.raceLength - p.distance > 900) {
         this.challenge = { r: rival, sp: p.distance, sr: rival.distance, len: 600 };
@@ -532,7 +674,7 @@ export class Game {
           this.hud.toast('CHALLENGE WON! FULL NITRO', 'g');
           this.taunt(ch.r, ['Next time… 😤', 'Lucky! 😒'], true);
         } else {
-          this.hud.toast(`${ch.r.character.name.toUpperCase()} WINS THE CHALLENGE`, 'r', true);
+          this.hud.feed(ch.r, 'wins the challenge 😈');
           this.taunt(ch.r, ['Too easy 😎', 'Class dismissed! 📚', 'Better luck next time 😜'], true);
         }
         this.challenge = null;
@@ -543,15 +685,34 @@ export class Game {
   }
 
   showResults() {
+    if (this.mode === 'results') return;
     // finished racers by time, everyone else by how far they got
-    const order = [...this.racers].sort((a, b) => {
+    let order = [...this.racers].sort((a, b) => {
       if (a.finished && b.finished) return a.finishTime - b.finishTime;
       if (a.finished !== b.finished) return a.finished ? -1 : 1;
       return b.distance - a.distance;
     });
+    const online = !!this.online;
+    const res = this.online?.results;
+    if (res) {
+      // the server's word is final (it saw everyone's finish)
+      const byId = this.online.byId;
+      order = res
+        .map((x) => {
+          const r = byId.get(x.id);
+          if (!r) return null;
+          r.finished = x.time !== null;
+          if (r.finished) r.finishTime = x.time;
+          return r;
+        })
+        .filter(Boolean);
+      if (!order.includes(this.player)) order.push(this.player);
+    }
+    this.mode = 'results';
+    this.endOnline();
     this.hud.show(false);
     audio.stopEngine();
-    this.sel.onFinish && this.sel.onFinish({ order, player: this.player, stats: this.stats });
+    this.sel.onFinish && this.sel.onFinish({ order, player: this.player, stats: this.stats, online });
   }
 
   // ======================================================================

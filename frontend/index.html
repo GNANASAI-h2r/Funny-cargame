@@ -25,6 +25,7 @@
             </div>
           </div>
           <div id="h-board"></div>
+          <div id="h-feed"></div>
         </div>
 
         <div class="hud-top">
@@ -196,26 +197,38 @@
 
       <section class="screen" id="s-lobby">
         <header>
-          <button class="back" data-go="mode">◀</button>
+          <button class="back" id="lobby-back" data-go="mode">◀</button>
           <h2>ONLINE LOBBY</h2>
-          <span class="chip warn" id="lobby-status">DEVELOPMENT MODE</span>
+          <span class="chip" id="lobby-status">CONNECTING…</span>
         </header>
         <div class="scroll">
-          <div class="panel lobby-box">
-            <h3>Multiplayer server not connected</h3>
-            <p id="lobby-msg">
-              Group racing needs the Node.js + Socket.IO backend (Phase 3). No players are shown because no real players are connected –
-              this lobby will never show fake users.
-            </p>
-            <div class="lobby-cols">
-              <div><h4>ONLINE PLAYERS <span class="count" id="lobby-count">0</span></h4><div class="empty">No one online</div></div>
-              <div><h4>ROOM</h4><div class="empty">0 / 50 players</div></div>
+          <p id="lobby-msg" class="lobby-msg hidden"></p>
+          <div class="lobby-grid">
+            <div class="panel lobby-col">
+              <h4>ONLINE PLAYERS <span class="count" id="lobby-count">0</span></h4>
+              <div id="lobby-players" class="plist"></div>
             </div>
-            <p class="muted">Meanwhile, try SOLO – the 4 special characters race you with their abilities.</p>
+            <div class="panel lobby-col">
+              <h4 id="room-title">ROOMS</h4>
+              <div id="room-box"></div>
+            </div>
           </div>
         </div>
-        <footer><span></span><button class="btn primary" data-go="mode">◀ BACK TO SOLO</button></footer>
+        <footer>
+          <div class="picked" id="lobby-me"></div>
+          <button class="btn primary" id="room-start" disabled>START RACE ▶</button>
+        </footer>
       </section>
+
+      <!-- invite pop-up: shows on any screen while you're connected -->
+      <div id="invite-pop" class="hidden">
+        <div class="panel inv">
+          <img id="inv-img" alt="" />
+          <div class="inv-t"><b id="inv-name"></b> invited you to race<br /><small id="inv-km"></small></div>
+          <div class="inv-btns"><button class="btn primary" id="inv-yes">✔ ACCEPT</button><button class="btn ghost" id="inv-no">✖ REJECT</button></div>
+          <div class="inv-bar"><div id="inv-bar"></div></div>
+        </div>
+      </div>
 
       <section class="screen" id="s-pause">
         <div class="center panel pause-box">

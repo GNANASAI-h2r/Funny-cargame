@@ -1,8 +1,9 @@
-// Racing HUD + face tags above cars + toasts / announcements.
+// Racing HUD: player card, leaderboard + message feed (top-left), speedometer, toasts.
+// Face tags above cars are only used on the main-menu background, never during a race.
 import * as THREE from 'three';
 import { bendPoint } from '../environments/curveWorld.js';
 import { ABILITY_RULES } from '../abilities/abilities.js';
-import { imageURL } from './assets.js';
+import { imageURL, esc } from './assets.js';
 
 const $ = (id) => document.getElementById(id);
 const v3 = new THREE.Vector3();
@@ -59,9 +60,11 @@ export class HUD {
       $('ab-name').textContent = a.name;
     }
     $('h-challenge').classList.add('hidden');
-    this.makeTags(racers);
-    this.tagsRoot.classList.remove('no-pos');
+    // names stay in the top-left corner – nothing floats over the road
+    this.clearTags();
+    this.tagsRoot.style.visibility = 'hidden';
     $('toasts').innerHTML = '';
+    $('h-feed').innerHTML = '';
     this.lbTimer = 0;
   }
 
@@ -105,15 +108,33 @@ export class HUD {
     }
   }
 
+  /** Rival lines (taunts) go to the feed in the top-left corner. */
   bubble(r, text) {
-    const t = this.tags.get(r);
-    if (!t) return;
-    t.el.querySelectorAll('.bubble').forEach((b) => b.remove());
-    const b = document.createElement('div');
-    b.className = 'bubble';
-    b.textContent = text;
-    t.el.appendChild(b);
-    setTimeout(() => b.remove(), 2700);
+    this.feed(r, text);
+  }
+
+  /** One line in the top-left message feed: [face] Name  text */
+  feed(r, text) {
+    const box = $('h-feed');
+    const el = document.createElement('div');
+    el.className = 'fd' + (r?.character?.special ? ' special' : '') + (r?.isPlayer ? ' me' : '');
+    if (r) {
+      const img = document.createElement('img');
+      img.src = imageURL(r.character.image);
+      img.alt = '';
+      el.appendChild(img);
+    }
+    const span = document.createElement('span');
+    if (r) {
+      const b = document.createElement('b');
+      b.textContent = r.isPlayer ? 'You' : r.character.name;
+      span.append(b, ' ');
+    }
+    span.append(text);
+    el.appendChild(span);
+    box.appendChild(el);
+    while (box.children.length > 4) box.firstChild.remove();
+    setTimeout(() => el.remove(), 4600);
   }
 
   toast(text, cls = 'y', small = false) {
@@ -138,6 +159,7 @@ export class HUD {
     const box = $('announce');
     const el = document.createElement('div');
     const mine = r.isPlayer;
+    if (!mine) return this.feed(r, `${def.icon} used ${def.name}!`); // rivals' powers → corner feed
     el.className = 'ann' + (mine ? '' : ' small');
     el.style.setProperty('--ac', def.color);
     el.innerHTML = `<img src="${imageURL(def.ownerImage)}" alt=""><div><div class="t1">${def.icon} ${def.name.toUpperCase()}</div><div class="t2">${mine ? 'Give gas to ride the power!' : `${r.character.name} used it!`}</div></div>`;
@@ -233,12 +255,15 @@ export class HUD {
     if (this.lbTimer <= 0) {
       this.lbTimer = 0.25;
       const order = [...this.racers].sort((x, y) => x.place - y.place);
-      $('h-board').innerHTML = order
-        .map((r) => {
-          const gap = r === p ? '' : `${r.distance > p.distance ? '+' : ''}${Math.round(r.distance - p.distance)}m`;
-          return `<div class="lb${r === p ? ' me' : ''}${r.character.special ? ' special' : ''}"><span class="p">${r.place}</span><img src="${imageURL(r.character.image)}" alt=""><span class="n">${r.character.name}</span><span class="g">${r.finished && r !== p ? '🏁' : gap}</span></div>`;
-        })
-        .join('');
+      // top 5, plus your own row if you're further back (online rooms can have 50 racers)
+      let rows = order.slice(0, 5);
+      const meOut = !rows.includes(p);
+      if (meOut) rows = rows.slice(0, 4);
+      const row = (r) => {
+        const gap = r === p ? '' : `${r.distance > p.distance ? '+' : ''}${Math.round(r.distance - p.distance)}m`;
+        return `<div class="lb${r === p ? ' me' : ''}${r.character.special ? ' special' : ''}"><span class="p">${r.place}</span><img src="${imageURL(r.character.image)}" alt=""><span class="n">${esc(r.character.name)}</span><span class="g">${r.finished && r !== p ? '🏁' : gap}</span></div>`;
+      };
+      $('h-board').innerHTML = rows.map(row).join('') + (meOut ? `<div class="lb sep">⋯</div>${row(p)}` : '');
     }
   }
 }

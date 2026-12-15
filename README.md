@@ -13,15 +13,38 @@ and you race on an endless curving highway full of traffic.
 
 ## 1. Install & run
 
-You need **Node.js 18+** (check with `node -v`).
+You need **Node.js 22** (or 20.19+). Check with `node -v`.
+
+### Solo only (no server)
 
 ```bash
 cd frontend
 npm install          # first time only
-npm run dev          # opens a local server → visit the URL it prints (e.g. http://localhost:5173)
+npm run dev          # → http://localhost:5173
 ```
 
+### With online multiplayer (game + server)
+
+```bash
+cd frontend && npm install && npm run build    # build the game
+cd ../backend && npm install && npm start      # → http://localhost:3000
+```
+
+Open **http://localhost:3000**. Friends on the same Wi-Fi open `http://<your-PC-IP>:3000`, then everyone taps **GROUP RACE**.
+For live code editing, run `npm start` in `backend/` and `npm run dev` in `frontend/` together. The dev page (port 5173) talks to the server on port 3000 by itself.
+
 To play on your phone on the same Wi-Fi, open the **Network** URL that `npm run dev` prints.
+
+### Put multiplayer online (free, about 5 minutes)
+
+1. Sign in at **render.com** with GitHub.
+2. Choose **New → Blueprint**, pick this repo, then **Apply**. It reads `render.yaml`.
+3. Wait for the build to finish. You get a link like `https://cse-h-infinite-rush.onrender.com`.
+4. **Share that link.** It serves the game *and* the multiplayer server.
+
+The free plan sleeps after 15 minutes without players, so the first visit can take about 50 s to wake it.
+
+Want the GitHub Pages copy to use the server too? Put the Render link in `frontend/src/multiplayer/config.js` (`DEFAULT_SERVER`), rebuild, and push. Or just add `?server=https://…onrender.com` to the page address.
 
 ### Build
 
@@ -57,6 +80,12 @@ GitHub Pages refreshes in about a minute.
 Funny-cargame/
 ├── index.html               ← the playable game (GitHub Pages website)
 ├── README.md
+├── render.yaml              ← free one-click hosting for game + server
+├── backend/                 ← Node.js multiplayer server
+│   ├── server.js            ← Express + Socket.IO, also serves the built game
+│   ├── rooms/RoomManager.js ← rooms (max 50), race start, position relay, results
+│   ├── players/PlayerRegistry.js ← who is online
+│   └── multiplayer/handlers.js   ← every socket event (lobby, invites, race)
 └── frontend/
     ├── index.html               ← all screens + HUD markup
     ├── vite.config.js
@@ -81,6 +110,7 @@ Funny-cargame/
         ├── game/Input.js                 keyboard + touch
         ├── environments/                 highway, sky, textures, curved-world shader
         ├── physics/collision.js          box collisions
+        ├── multiplayer/NetClient.js      Socket.IO client · config.js ✏️ server address
         ├── audio/AudioEngine.js          synthesized engines + sound effects
         └── UI/                           Screens.js, HUD.js, styles.css, assets.js
 ```
@@ -105,10 +135,18 @@ Funny-cargame/
 - **Traffic:** cars, hatchbacks, vans, buses, lorries and auto-rickshaws. They drive slower than the racers and keep their distance from each other.
 - **Collisions:** side-swipes scrape. Rear-ending a vehicle crashes you: the car spins, slows down, and a **3-2-1 recovery countdown** runs. You then continue from the same spot, flashing (no collisions) for 1.5 s.
 - **Extras:** nitro, near-miss bonuses, overtake bonuses, speed lines, camera shake, FOV kick, results stats, sound on/off, and phone touch controls.
+- **Clean screen:** no names float over the road. The leaderboard and a small message feed (taunts, overtakes, rivals' powers) sit in the top-left corner.
+- **Online group racing (Node.js + Socket.IO):**
+  - Online player list with faces, plus invites that the other person can **accept or reject**. An invite pops up on any screen.
+  - Rooms of **up to 50**. The host picks the distance and starts the race; players can also join open rooms.
+  - Live position sync about 10× per second, with smooth movement and prediction. Other players are "ghost" cars, so no crashes between players.
+  - The server checks finishes (no early-finish cheating), gives shared results to everyone, and handles players leaving mid-race.
+  - The lobby clearly shows **NO SERVER / OFFLINE** when no server is reachable, and never shows fake players.
 
 ## 5. Still pending ⏳
 
-- **Group racing (online multiplayer, Phase 3).** This needs a Node.js + Express + Socket.IO backend, which is not built yet. The lobby screen says so clearly and never shows fake players. Still to build: online player list, invites (accept/reject), rooms of up to 50, host start, and position sync.
+- **Hosting the server:** the code is done, but it must run somewhere (see *Put multiplayer online* above). GitHub Pages alone can't run Node.js.
+- In online races everyone dodges their own traffic (traffic isn't synced between players).
 - Real licensed car models (the current ones are placeholders).
 - Background music.
 
